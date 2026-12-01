@@ -1,0 +1,242 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define DEPOSIT  1
+#define WITHDRAW 2
+
+typedef struct Account {
+    int id;
+    char name[50];
+    float balance;
+    struct Account *next;
+} Account;
+
+typedef struct Transaction {
+    int type;          
+    int accId;
+    float amount;
+    struct Transaction *next;
+} Transaction;
+
+Account *head = NULL;          
+Transaction *front = NULL;     
+Transaction *rear = NULL;      
+Transaction *top = NULL;       
+
+void createAccount(void) {
+    Account *acc = (Account *)malloc(sizeof(Account));
+    if (!acc) { printf("Memory error!\n"); return; }
+
+    printf("Enter Account ID: ");
+    scanf("%d", &acc->id);
+
+    for (Account *t = head; t; t = t->next) {
+        if (t->id == acc->id) {
+            printf("Account ID already exists!\n");
+            free(acc);
+            return;
+        }
+    }
+
+    printf("Enter Name: ");
+    scanf(" %49[^\n]", acc->name);
+    printf("Enter Opening Balance: ");
+    scanf("%f", &acc->balance);
+
+    acc->next = NULL;
+    if (head == NULL) {
+        head = acc;
+    } else {
+        Account *t = head;
+        while (t->next) t = t->next;
+        t->next = acc;
+    }
+    printf("Account created successfully!\n");
+}
+
+Account *findAccount(int id) {
+    for (Account *t = head; t; t = t->next)
+        if (t->id == id) return t;
+    return NULL;
+}
+
+void displayAccounts(void) {
+    if (!head) { printf("No accounts found.\n"); return; }
+    printf("\n%-8s %-20s %s\n", "ID", "Name", "Balance");
+    printf("-----------------------------------------\n");
+    for (Account *t = head; t; t = t->next)
+        printf("%-8d %-20s %.2f\n", t->id, t->name, t->balance);
+}
+
+void deleteAccount(void) {
+    int id;
+    printf("Enter Account ID to delete: ");
+    scanf("%d", &id);
+
+    Account *cur = head, *prev = NULL;
+    while (cur && cur->id != id) { prev = cur; cur = cur->next; }
+
+    if (!cur) { printf("Account not found!\n"); return; }
+    if (prev) prev->next = cur->next;
+    else head = cur->next;
+    free(cur);
+    printf("Account deleted.\n");
+}
+void enqueue(int type, int accId, float amount) {
+    Transaction *n = (Transaction *)malloc(sizeof(Transaction));
+    if (!n) { printf("Memory error!\n"); return; }
+    n->type = type; n->accId = accId; n->amount = amount; n->next = NULL;
+
+    if (rear == NULL) front = rear = n;
+    else { rear->next = n; rear = n; }
+}
+
+Transaction *dequeue(void) {
+    if (front == NULL) return NULL;
+    Transaction *t = front;
+    front = front->next;
+    if (front == NULL) rear = NULL;
+    t->next = NULL;
+    return t;
+}
+
+void addTransaction(int type) {
+    int id; float amt;
+    printf("Enter Account ID: ");
+    scanf("%d", &id);
+    if (!findAccount(id)) { printf("Account not found!\n"); return; }
+    printf("Enter Amount: ");
+    scanf("%f", &amt);
+    if (amt <= 0) { printf("Invalid amount!\n"); return; }
+
+    enqueue(type, id, amt);
+    printf("Transaction added to the pending queue.\n");
+}
+
+void viewPending(void) {
+    if (!front) { printf("No pending transactions.\n"); return; }
+    printf("\nPending Transactions (front -> rear):\n");
+    int i = 1;
+    for (Transaction *t = front; t; t = t->next, i++)
+        printf("%d. %-8s Account %d  Amount %.2f\n", i,
+               t->type == DEPOSIT ? "Deposit" : "Withdraw", t->accId, t->amount);
+}
+void push(Transaction *t) {
+    t->next = top;
+    top = t;
+}
+
+Transaction *pop(void) {
+    if (!top) return NULL;
+    Transaction *t = top;
+    top = top->next;
+    t->next = NULL;
+    return t;
+}
+
+void viewHistory(void) {
+    if (!top) { printf("No transaction history.\n"); return; }
+    printf("\nTransaction History (latest first):\n");
+    int i = 1;
+    for (Transaction *t = top; t; t = t->next, i++)
+        printf("%d. %-8s Account %d  Amount %.2f\n", i,
+               t->type == DEPOSIT ? "Deposit" : "Withdraw", t->accId, t->amount);
+}
+void processNext(void) {
+    Transaction *t = dequeue();
+    if (!t) { printf("No pending transactions to process.\n"); return; }
+
+    Account *acc = findAccount(t->accId);
+    if (!acc) {
+        printf("Failed: account %d no longer exists.\n", t->accId);
+        free(t);
+        return;
+    }
+
+    if (t->type == DEPOSIT) {
+        acc->balance += t->amount;
+        printf("Deposited %.2f into account %d. New balance: %.2f\n",
+               t->amount, acc->id, acc->balance);
+    } else {
+        if (acc->balance < t->amount) {
+            printf("Failed: insufficient balance in account %d.\n", acc->id);
+            free(t);
+            return;
+        }
+        acc->balance -= t->amount;
+        printf("Withdrew %.2f from account %d. New balance: %.2f\n",
+               t->amount, acc->id, acc->balance);
+    }
+    push(t);   
+}
+void undoLast(void) {
+    Transaction *t = pop();
+    if (!t) { printf("Nothing to undo.\n"); return; }
+
+    Account *acc = findAccount(t->accId);
+    if (!acc) {
+        printf("Cannot undo: account %d no longer exists.\n", t->accId);
+        free(t);
+        return;
+    }
+
+    if (t->type == DEPOSIT) {
+        if (acc->balance < t->amount) {
+            printf("Cannot undo: balance too low. Transaction kept in history.\n");
+            push(t);
+            return;
+        }
+        acc->balance -= t->amount;
+    } else {
+        acc->balance += t->amount;
+    }
+    printf("Undo successful. Account %d balance: %.2f\n", acc->id, acc->balance);
+    free(t);
+}
+void freeAll(void) {
+    while (head) { Account *a = head; head = head->next; free(a); }
+    Transaction *t;
+    while ((t = dequeue()) != NULL) free(t);
+    while ((t = pop()) != NULL) free(t);
+}
+int main(void) {
+    int choice;
+
+    do {
+        printf("\n===== BANK TRANSACTION MANAGEMENT SYSTEM =====\n");
+        printf(" 1. Create Account\n");
+        printf(" 2. Display All Accounts\n");
+        printf(" 3. Delete Account\n");
+        printf(" 4. Add Deposit      (to queue)\n");
+        printf(" 5. Add Withdrawal   (to queue)\n");
+        printf(" 6. View Pending Transactions\n");
+        printf(" 7. Process Next Transaction\n");
+        printf(" 8. View Transaction History\n");
+        printf(" 9. Undo Last Transaction\n");
+        printf(" 0. Exit\n");
+        printf("Enter choice: ");
+
+        if (scanf("%d", &choice) != 1) {
+            while (getchar() != '\n');
+            choice = -1;
+        }
+
+        switch (choice) {
+            case 1: createAccount();          break;
+            case 2: displayAccounts();        break;
+            case 3: deleteAccount();          break;
+            case 4: addTransaction(DEPOSIT);  break;
+            case 5: addTransaction(WITHDRAW); break;
+            case 6: viewPending();            break;
+            case 7: processNext();            break;
+            case 8: viewHistory();            break;
+            case 9: undoLast();               break;
+            case 0: printf("Thank you! Goodbye.\n"); break;
+            default: printf("Invalid choice, try again.\n");
+        }
+    } while (choice != 0);
+
+    freeAll();
+    return 0;
+}
